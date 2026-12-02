@@ -1,21 +1,25 @@
 # 研发罗盘 · R&D Compass
 
-[GitHub 通用安装包 v0.7.4](https://raw.githubusercontent.com/KrisMiao97/rd-compass/429ca91577437068d9386ec32c398f1a5ae3ec08/downloads/rd-compass-v0.7.4.zip) · WorkBuddy 分享页为独立更新渠道。
-
-简体中文 · [English](README.en.md) · **v0.7.4**
-
-**解释产品为什么需要某种技术、各条路线怎样工作和发展，并据此发现有条件的研发机会。** 可按任务切换到路线比较与立项准备。
+给研发罗盘一个产品问题、必须满足的条件和可核查的资料，它会把不同技术路线的工作方式、适用条件和待验证的问题整理成报告。可以从两件专利开始，也可以研究一条产品线的技术演进和研发机会。
 
 ## 真实案例｜清理水壶滤件，要先打开壶盖吗？
 
-**[在线打开互动报告](https://htmlpreview.github.io/?https://github.com/KrisMiao97/rd-compass/blob/b98e532c4417757f80e1bcd86ad156ef80183ef6/docs/kettle/index.html)** · [在 Codex 跑一遍](#安装并试问) · [GitHub 文字版](docs/kettle/README.md)
+这个例子用两件真实公报来回答一个假设的设计问题。**如果要求用户清洗滤件时壶盖保持原位，哪种取件方式能满足这项要求？**
 
-- **从壶嘴取出**：[US5672274A](https://patents.google.com/patent/US5672274A/en) 的滤件可从壶嘴上方取出，连接框架留在壶体上。
-- **随壶盖移开**：[EP0676161A1](https://patents.google.com/patent/EP0676161A1/en) 中，壶盖支承滤件。打开壶盖时，滤件离开壶嘴内侧的接合位置。
+| 清洗时的约束 | 公报中的取件动作及选择依据 |
+| --- | --- |
+| 壶盖必须保持原位 | [US5672274A](https://patents.google.com/patent/US5672274A/en) 的滤件 44 插在连接框架 46 的槽里。握住滤件顶部向上抽，框架留在壶体上，壶盖可保持原位。见图 2、3、4A–4B。 |
+| 允许先开盖 | 除了从壶嘴取出的路线，还可考虑 [EP0676161A1](https://patents.google.com/patent/EP0676161A1/en) 公开申请中图 2、9 所示的可拆结构。滤件装在盖上，开盖时随盖离开壶嘴内壁，随后可从盖上拆下。 |
 
-演示比较两种路线的维护动作，并标出相关权利要求和附图。案例范围限于这两件公开专利的相关内容，清洗效果和寿命仍需实测。
+**下一步怎么选？** 如果允许开盖，研发还要比较壶嘴上方的抽出空间和开盖所需空间，并测量清洗耗时、过滤效果或寿命。这两件公报能解释取件动作；要判断哪种更好用，还缺同等工况下的测试。
+
+[核对两件公报的权利要求和附图](docs/kettle/README.md) · **[在线打开互动报告](https://htmlpreview.github.io/?https://github.com/KrisMiao97/rd-compass/blob/b98e532c4417757f80e1bcd86ad156ef80183ef6/docs/kettle/index.html)** · [在 Codex 复现案例](#安装并试问)
 
 **[看两种滤件怎么取出来 · 专利产品三维图解](https://krismiao97.github.io/patent-review-kit/studio-kettle.html)**　转动模型，切换到“取出时”，观察固定框架、壶盖和滤件各自的位置。
+
+[GitHub 通用安装包 v0.7.4](https://raw.githubusercontent.com/KrisMiao97/rd-compass/429ca91577437068d9386ec32c398f1a5ae3ec08/downloads/rd-compass-v0.7.4.zip) · WorkBuddy 分享页为独立更新渠道。
+
+简体中文 · [English](README.en.md) · **v0.7.4**
 
 <details>
 <summary>想扩查其他申请人采用的滤件结构？</summary>
