@@ -17,7 +17,7 @@
 
 **[看两种滤件怎么取出来 · 专利产品三维图解](https://krismiao97.github.io/patent-review-kit/studio-kettle.html)**　转动模型，切换到“取出时”，观察固定框架、壶盖和滤件各自的位置。
 
-[GitHub 通用安装包 v0.8.0](downloads/rd-compass-v0.8.0.zip?raw=1) · [WorkBuddy 手动上传包 v0.8.0](workbuddy/rd-compass-workbuddy-0.8.0.zip?raw=1) · [WorkBuddy 分享页（独立更新渠道）](https://www.workbuddy.cn/share/asset?shareCode=esemC6pAN0SejrTocd72G5&sig=wvpo9epwGbdBVx04)
+[GitHub 通用安装包 v0.8.0](https://raw.githubusercontent.com/KrisMiao97/rd-compass/e10782188c1c7f02fc2a00c38244968b65a88d23/downloads/rd-compass-v0.8.0.zip) · [WorkBuddy 手动上传包 v0.8.0](https://raw.githubusercontent.com/KrisMiao97/rd-compass/e10782188c1c7f02fc2a00c38244968b65a88d23/workbuddy/rd-compass-workbuddy-0.8.0.zip) · [WorkBuddy 分享页（独立更新渠道）](https://www.workbuddy.cn/share/asset?shareCode=esemC6pAN0SejrTocd72G5&sig=wvpo9epwGbdBVx04)
 
 简体中文 · [English](README.en.md) · **v0.8.0**
 
@@ -32,7 +32,7 @@
 
 ## 安装并试问
 
-在 Windows 上准备 Codex 和 Python 3.10 或更新版本。将上方通用安装包下载到项目以外的位置。在空的项目文件夹中打开 PowerShell，按提示输入 ZIP 路径。脚本校验 SHA-256 后安装技能。
+在 Windows 上准备 Codex 和 Python 3.10 或更新版本。在空的项目文件夹中打开 PowerShell。脚本下载固定版本的 ZIP，校验 SHA-256 后安装技能。
 
 ~~~powershell
 if (Get-ChildItem -Force | Select-Object -First 1) {
@@ -41,7 +41,8 @@ if (Get-ChildItem -Force | Select-Object -First 1) {
 $rdPackage = Join-Path ([IO.Path]::GetTempPath()) ("rd-compass-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $rdPackage -ErrorAction Stop | Out-Null
 try {
-    $rdZip = (Resolve-Path -LiteralPath (Read-Host '请输入下载好的 0.8.0 ZIP 的完整路径') -ErrorAction Stop).Path
+    $rdZip = Join-Path $rdPackage 'rd-compass-v0.8.0.zip'
+    Invoke-WebRequest 'https://raw.githubusercontent.com/KrisMiao97/rd-compass/e10782188c1c7f02fc2a00c38244968b65a88d23/downloads/rd-compass-v0.8.0.zip' -UseBasicParsing -OutFile $rdZip -ErrorAction Stop
     $rdExpected = 'd8f32dbb1c821d59ee7dba1183345c8aa716d5e29ebf6338559b4c152d664a09'
     if ((Get-FileHash -LiteralPath $rdZip -Algorithm SHA256 -ErrorAction Stop).Hash -ne $rdExpected) {
         throw '研发罗盘 ZIP 的 SHA-256 不匹配。'
@@ -125,8 +126,10 @@ python -B scripts/package_release.py --source-tree HEAD:rd-compass
 
 ## 下载校验
 
+三份 ZIP 均固定到提交 **e10782188c1c7f02fc2a00c38244968b65a88d23**。
+
 | 文件 | SHA-256 |
 | --- | --- |
-| [通用安装包](downloads/rd-compass-v0.8.0.zip?raw=1) | `d8f32dbb1c821d59ee7dba1183345c8aa716d5e29ebf6338559b4c152d664a09` |
-| [WorkBuddy 手动上传包](workbuddy/rd-compass-workbuddy-0.8.0.zip?raw=1) | `1e8e5b2f8bb300e3ff6641c08b50aa2ef2c0c5f4f36818f0362ca83c90c1916d` |
-| [离线演示](docs/rd-compass-synthetic-demo.zip?raw=1) | `22deae2a60cf23bebd3f9a2395e845d47476b2c9796704729190f014e797dc5d` |
+| [通用安装包](https://raw.githubusercontent.com/KrisMiao97/rd-compass/e10782188c1c7f02fc2a00c38244968b65a88d23/downloads/rd-compass-v0.8.0.zip) | `d8f32dbb1c821d59ee7dba1183345c8aa716d5e29ebf6338559b4c152d664a09` |
+| [WorkBuddy 手动上传包](https://raw.githubusercontent.com/KrisMiao97/rd-compass/e10782188c1c7f02fc2a00c38244968b65a88d23/workbuddy/rd-compass-workbuddy-0.8.0.zip) | `1e8e5b2f8bb300e3ff6641c08b50aa2ef2c0c5f4f36818f0362ca83c90c1916d` |
+| [离线演示](https://raw.githubusercontent.com/KrisMiao97/rd-compass/e10782188c1c7f02fc2a00c38244968b65a88d23/docs/rd-compass-synthetic-demo.zip) | `22deae2a60cf23bebd3f9a2395e845d47476b2c9796704729190f014e797dc5d` |

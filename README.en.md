@@ -1,6 +1,6 @@
 # R&D Compass · 研发罗盘
 
-[General install ZIP v0.8.0](downloads/rd-compass-v0.8.0.zip?raw=1) · [WorkBuddy manual upload ZIP v0.8.0](workbuddy/rd-compass-workbuddy-0.8.0.zip?raw=1) · [WorkBuddy share (separate release channel)](https://www.workbuddy.cn/share/asset?shareCode=esemC6pAN0SejrTocd72G5&sig=wvpo9epwGbdBVx04)
+[General install ZIP v0.8.0](https://raw.githubusercontent.com/KrisMiao97/rd-compass/e10782188c1c7f02fc2a00c38244968b65a88d23/downloads/rd-compass-v0.8.0.zip) · [WorkBuddy manual upload ZIP v0.8.0](https://raw.githubusercontent.com/KrisMiao97/rd-compass/e10782188c1c7f02fc2a00c38244968b65a88d23/workbuddy/rd-compass-workbuddy-0.8.0.zip) · [WorkBuddy share (separate release channel)](https://www.workbuddy.cn/share/asset?shareCode=esemC6pAN0SejrTocd72G5&sig=wvpo9epwGbdBVx04)
 
 [简体中文](README.md) · English · **v0.8.0**
 
@@ -17,7 +17,7 @@ The demo compares maintenance steps and points to relevant claims and figures in
 
 ## Install and try a first prompt
 
-On Windows, install Codex and Python 3.10 or later. Save the general install ZIP above outside your project. Run the following in PowerShell from an empty project folder. Enter the path to the ZIP when prompted. The script verifies SHA-256 before installation.
+On Windows, install Codex and Python 3.10 or later. Run the following in PowerShell from an empty project folder. The script downloads the pinned ZIP and verifies SHA-256 before installation.
 
 ~~~powershell
 if (Get-ChildItem -Force | Select-Object -First 1) {
@@ -26,7 +26,8 @@ if (Get-ChildItem -Force | Select-Object -First 1) {
 $rdPackage = Join-Path ([IO.Path]::GetTempPath()) ("rd-compass-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $rdPackage -ErrorAction Stop | Out-Null
 try {
-    $rdZip = (Resolve-Path -LiteralPath (Read-Host 'Enter the full path to the downloaded 0.8.0 ZIP') -ErrorAction Stop).Path
+    $rdZip = Join-Path $rdPackage 'rd-compass-v0.8.0.zip'
+    Invoke-WebRequest 'https://raw.githubusercontent.com/KrisMiao97/rd-compass/e10782188c1c7f02fc2a00c38244968b65a88d23/downloads/rd-compass-v0.8.0.zip' -UseBasicParsing -OutFile $rdZip -ErrorAction Stop
     $rdExpected = 'd8f32dbb1c821d59ee7dba1183345c8aa716d5e29ebf6338559b4c152d664a09'
     if ((Get-FileHash -LiteralPath $rdZip -Algorithm SHA256 -ErrorAction Stop).Hash -ne $rdExpected) {
         throw 'R&D Compass ZIP checksum mismatch.'
@@ -106,8 +107,10 @@ All 209 automated tests passed on the extracted general install ZIP. The current
 
 ## Package checksums
 
+These ZIP files are pinned to commit **e10782188c1c7f02fc2a00c38244968b65a88d23**.
+
 | Package | SHA-256 |
 | --- | --- |
-| [General install](downloads/rd-compass-v0.8.0.zip?raw=1) | `d8f32dbb1c821d59ee7dba1183345c8aa716d5e29ebf6338559b4c152d664a09` |
-| [WorkBuddy](workbuddy/rd-compass-workbuddy-0.8.0.zip?raw=1) | `1e8e5b2f8bb300e3ff6641c08b50aa2ef2c0c5f4f36818f0362ca83c90c1916d` |
-| [Offline demo](docs/rd-compass-synthetic-demo.zip?raw=1) | `22deae2a60cf23bebd3f9a2395e845d47476b2c9796704729190f014e797dc5d` |
+| [General install](https://raw.githubusercontent.com/KrisMiao97/rd-compass/e10782188c1c7f02fc2a00c38244968b65a88d23/downloads/rd-compass-v0.8.0.zip) | `d8f32dbb1c821d59ee7dba1183345c8aa716d5e29ebf6338559b4c152d664a09` |
+| [WorkBuddy](https://raw.githubusercontent.com/KrisMiao97/rd-compass/e10782188c1c7f02fc2a00c38244968b65a88d23/workbuddy/rd-compass-workbuddy-0.8.0.zip) | `1e8e5b2f8bb300e3ff6641c08b50aa2ef2c0c5f4f36818f0362ca83c90c1916d` |
+| [Offline demo](https://raw.githubusercontent.com/KrisMiao97/rd-compass/e10782188c1c7f02fc2a00c38244968b65a88d23/docs/rd-compass-synthetic-demo.zip) | `22deae2a60cf23bebd3f9a2395e845d47476b2c9796704729190f014e797dc5d` |
