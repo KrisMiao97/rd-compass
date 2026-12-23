@@ -1,4 +1,4 @@
-# 研发罗盘 v0.4.0 · WorkBuddy 双语文案
+# 研发罗盘 v0.8.0 · WorkBuddy 双语文案
 
 ## 中文
 
@@ -14,7 +14,7 @@
 2. 用包内合成材料演示技术理解与机会探索，生成可离线打开的互动报告。
 3. 按明确目标比较两个方案，区分比较基准、研究优先与已验证性能。
 
-**更新说明**：增加三种研究模式，分开现有路线与候选方向，明确日期类型与多处引用，统一报告和阅读清单的数据来源；保留旧版数据兼容。
+**更新说明**：前瞻报告增加结构化趋势图、可放大的蓝图附图和独立阅读台账，可下载研究数据和单独导出空白填写簿。手动上传包已验证解压和渲染，WorkBuddy 客户端导入待实测。
 
 ## English
 
@@ -30,6 +30,6 @@
 2. Use the bundled synthetic material to generate an offline research report.
 3. Compare two options under a stated goal, separating research priority from measured performance.
 
-**What's new**: Purpose-aware reports, distinct approaches and opportunities, explicit event types, multiple source locations and consistent reading records. Earlier data remains supported.
+**What's new**: Structured trend charts, zoomable technical figures, a separate reading catalog, and exportable research data and workbooks. The manual ZIP has passed extraction and rendering checks. WorkBuddy client import remains unverified.
 
-[下载更新包](rd-compass-workbuddy-0.4.0.zip?raw=1) · [上传与验证范围](UPDATE.md)
+[下载手动上传包 / Manual upload ZIP](rd-compass-workbuddy-0.8.0.zip?raw=1) · [校验清单 / Manifest](package-manifest.json) · [上传与验证范围 / Instructions](UPDATE.md)

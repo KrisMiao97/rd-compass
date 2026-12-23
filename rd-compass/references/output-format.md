@@ -15,6 +15,12 @@ python -m unittest discover -s tests -v
 
 --bundle 生成 report.html、catalog.html、reading.csv、research-data.json 和 manifest.json。单文件报告也内含逐件记录和完整数据，转发后不依赖目录页。清单记录各文件哈希、数据版本与派生计数；--check-bundle 可发现被替换成旧版的文件。所有内容先校验并生成，再逐文件替换，最后写清单；中途系统故障仍可能产生不完整批次，应运行校验并从原输入重新生成，不能声称整个目录事务原子提交。
 
+reading.csv 将以 =、+、-、@ 开头的文本单元格加一个英文单引号，判断前忽略前导空白，以防表格软件执行公式。原始值可从 research-data.json 回查。
+
+`render_report` 导出 `render` 和 `render_legacy`。`research_model.render_v2(data, legacy_renderer)` 保留旧签名，回调已停用。Schema 2/3 共用 `assets/report.html`，自定义处理在 HTML 生成后执行。
+
+资料日期用 YYYY-MM-DD，供所有受支持的 Python 版本一致读取。原始字段字符串参与数据指纹，日期对象仅用于比较和排序。
+
 --output 只生成单文件报告，不会同步目录中的其他历史文件；正式多成果更新使用 --bundle。生成前输入不合法不覆盖既有成果。内容指纹检查不验证专利事实。
 
 ## 顶层字段
@@ -82,6 +88,10 @@ documents 每项为 number/url，可增加 locations:[{statement, locator}]，�
 可选 earliest_verified_disclosure:true 仅适用于已知 publication 事件，还需 disclosure_locator 和 search_scope。表示本次已查范围内较早披露，不是行业首次。授权事件在较早公开未取得时仍可显示，不能借授权日声称技术起点。文献公开日、授权日、产品时间分别取证，继承/替代关系不是该字段推导结果。
 
 新版不自动生成主题化时期结论；需要解释发展时写在路线 development 中并引用依据。不能根据日期分箱替读者推导技术阶段。
+
+## 报告和台账接口
+
+`render(data, *, bundle_mode=False)` 仅向前瞻渲染透传，`write_bundle` 维持 `reading.csv` 原 8 列。常规报告保留 `#e-` 锚点，前瞻使用 `#proof-`。常规证据 ID 避免界面保留词 `filter`、`search`、`reset`、`count`、`empty`。
 
 ## 内容与页面验证
 

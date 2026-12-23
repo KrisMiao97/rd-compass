@@ -1,5 +1,6 @@
 """Synthetic behavioral regressions; these do not validate patent facts."""
 import copy
+import csv
 import json
 import re
 from pathlib import Path
@@ -7,8 +8,8 @@ import sys
 import tempfile
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
-from render_report import render
-from research_model import coverage, write_bundle, check_bundle
+from render_report import render, render_legacy
+from research_model import coverage, render_v2, write_bundle, check_bundle
 from test_reader_contract import fixture as reader_fixture
 
 def fixture():
@@ -44,6 +45,42 @@ def guided_fixture():
     return data
 
 class ResearchTests(unittest.TestCase):
+
+    def test_report_contract_version_cannot_be_boolean(self):
+        data = guided_fixture()
+        data['report_contract_version'] = True
+        with self.assertRaisesRegex(ValueError, 'report_contract_version'):
+            render(data)
+
+    def test_legacy_render_import_and_v2_signature_still_work(self):
+        data = fixture()
+        self.assertEqual(render_v2(data, legacy_renderer=render_legacy), render(data))
+
+    def test_template_markers_in_user_text_survive(self):
+        data = fixture()
+        data['title'] = '__REPORT_DATA__'
+        data['finding'] = '__REPORT_DATA__ </script>\u2028\u2029'
+        output = render(data)
+        self.assertIn('<title>__REPORT_DATA__</title>', output)
+        self.assertIn('__REPORT_DATA__ &lt;/script&gt;', output)
+        payload = output.split('<script id="report-data" type="application/json">', 1)[1].split('</script>', 1)[0]
+        self.assertEqual(json.loads(payload), data)
+
+    def test_reading_csv_defangs_formula_prefixes_without_mutating_data(self):
+        for prefix in ('=', '+', '-', '@', ' \t\n='):
+            data = fixture()
+            scope = prefix + 'SAMPLE("test")'
+            data['records'][0]['read_scope'] = scope
+            with self.subTest(prefix=prefix), tempfile.TemporaryDirectory() as directory:
+                folder = Path(directory)
+                write_bundle(data, folder, render)
+                with (folder / 'reading.csv').open(encoding='utf-8-sig', newline='') as csv_file:
+                    rows = list(csv.reader(csv_file))
+                self.assertEqual(rows[1][4], "'" + scope)
+                persisted = json.loads((folder / 'research-data.json').read_text(encoding='utf-8'))
+                self.assertEqual(persisted, data)
+                self.assertEqual(data['records'][0]['read_scope'], scope)
+
     def test_guided_report_requires_closing_the_motion_cycle(self):
         data = guided_fixture()
         narrative = data['directions'][0]['narrative']
@@ -236,5 +273,204 @@ class ResearchTests(unittest.TestCase):
         data['recommendations'][0]['comparator']['basis_type'] = 'disclosure'
         with self.assertRaisesRegex(ValueError, 'Disclosed comparator needs'):
             render(data)
+
+
+class BundleContracts(unittest.TestCase):
+    def test_old_bundle_manifest_with_historical_chapters_stays_readable(self):
+        import hashlib
+
+        source = Path(__file__).resolve().parents[1] / 'assets/foresight/steam-oven.example.json'
+        for schema, version in ((2, None), (3, None), (4, 1), (4, 2)):
+            with self.subTest(schema=schema, version=version), tempfile.TemporaryDirectory() as directory:
+                data = guided_fixture() if version is None else json.loads(source.read_text(encoding='utf-8'))
+                data['schema_version'] = schema
+                if version is not None:
+                    data['foresight']['version'] = version
+                folder = Path(directory)
+                write_bundle(data, folder, render)
+                data['reader_contract']['role_guides']['rd']['chapters'] = 's01'
+                artifact = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')
+                digest = hashlib.sha256(artifact).hexdigest()
+                (folder / 'research-data.json').write_bytes(artifact)
+                path = folder / 'manifest.json'
+                manifest = json.loads(path.read_text(encoding='utf-8'))
+                manifest['files']['research-data.json'] = digest
+                manifest['data_fingerprint'] = digest
+                path.write_text(json.dumps(manifest), encoding='utf-8')
+                check_bundle(folder)
+                self.assertIn('<html', render(data))
+                self.assertEqual((folder / 'research-data.json').read_bytes(), artifact)
+
+    def test_public_kettle_method_case_remains_readable_in_normal_schemas(self):
+        source = Path(__file__).resolve().parents[1] / 'references/kettle-method-case.json'
+        for schema in (2, 3):
+            data = json.loads(source.read_text(encoding='utf-8'))
+            data['schema_version'] = schema
+            if schema == 3:
+                # The old case's free-text overview is valid only in Schema 2.
+                data.pop('opportunity', None)
+                data.pop('judgment', None)
+                data['recommendations'] = []
+            with self.subTest(schema=schema), tempfile.TemporaryDirectory() as directory:
+                write_bundle(data, directory, render)
+                check_bundle(directory)
+                report = (Path(directory) / 'report.html').read_text(encoding='utf-8')
+                self.assertIn('id="scenarios"', report)
+                self.assertIn('id="scenario-S1"', report)
+                cell = data['method_support']['comparison']['cells'][0]
+                cell['status'] = {}
+                with self.assertRaisesRegex(ValueError, r'method_support\.comparison\.cells\[0\]\.status:'):
+                    render(data)
+
+    def test_explicit_null_research_check_fails_before_writing_or_diagnosing(self):
+        import subprocess
+        from importlib import import_module
+
+        validate = import_module('render_report').validate
+        skill = Path(__file__).resolve().parents[1]
+        source = skill / 'references/kettle-method-case.json'
+        error = r'^method_support\.research_check: Expected object$'
+        for schema in (2, 3):
+            data = json.loads(source.read_text(encoding='utf-8'))
+            data['schema_version'] = schema
+            if schema == 3:
+                data.pop('opportunity', None)
+                data.pop('judgment', None)
+                data['recommendations'] = []
+            support = data['method_support']
+            support.pop('research_check', None)
+            with self.subTest(schema=schema), tempfile.TemporaryDirectory() as directory:
+                folder = Path(directory)
+                bundle = folder / 'bundle'
+                validate(data)
+                write_bundle(data, bundle, render)
+                previous = {p.name: p.read_bytes() for p in bundle.iterdir()}
+                support['research_check'] = None
+                for entry in (validate, render):
+                    with self.assertRaisesRegex(ValueError, error):
+                        entry(data)
+                with self.assertRaisesRegex(ValueError, error):
+                    write_bundle(data, bundle, render)
+                self.assertEqual({p.name: p.read_bytes() for p in bundle.iterdir()}, previous)
+
+                fixture_path = folder / 'input.json'
+                fixture_path.write_text(json.dumps(data), encoding='utf-8')
+                result = subprocess.run(
+                    [sys.executable, '-B', str(skill / 'scripts/render_report.py'),
+                     str(fixture_path), '--diagnose-legacy'],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertIn('method_support.research_check: Expected object', result.stderr)
+                self.assertNotIn('Traceback', result.stderr)
+
+    def test_renderer_is_called_once_and_receives_only_declared_keywords(self):
+        data = fixture()
+        calls = []
+
+        def single(value):
+            calls.append(value)
+            return '<html></html>'
+
+        def failing(value):
+            calls.append(value)
+            raise TypeError('renderer raised internally')
+
+        def bundle(value, *, bundle_mode=False):
+            calls.append((value, bundle_mode))
+            return '<html></html>'
+
+        with tempfile.TemporaryDirectory() as folder:
+            write_bundle(data, folder, single)
+            self.assertEqual(calls, [data])
+            with self.assertRaisesRegex(TypeError, 'raised internally'):
+                write_bundle(data, folder, failing)
+            self.assertEqual(calls, [data, data])
+            check_bundle(folder)
+            write_bundle(data, folder, bundle)
+            self.assertEqual(calls[-1], (data, True))
+
+    def test_target_conflict_preflight_leaves_existing_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            existing = folder / 'report.html'
+            existing.write_bytes(b'previous report')
+            unrelated = folder / 'catalog.html'
+            unrelated.mkdir()
+            (unrelated / 'notes.txt').write_bytes(b'research notes')
+            with self.assertRaisesRegex(ValueError, 'catalog.html'):
+                write_bundle(fixture(), folder, render)
+            self.assertEqual(existing.read_bytes(), b'previous report')
+            self.assertEqual((unrelated / 'notes.txt').read_bytes(), b'research notes')
+            self.assertEqual({p.name for p in folder.iterdir()}, {'report.html', 'catalog.html'})
+
+    def test_catalog_preserves_record_ids_plain_text_and_csv_shape(self):
+        data = fixture()
+        record = data['records'][0]
+        record.update(title='公开示例 <标题>', source_url='https://example.org/record?x=1&y=2', read_scope=' =1+1')
+        template = data['evidence'][0]
+        identifiers = ('E02', 'E2', '参数表', '引用,"核对"')
+        for eid in identifiers:
+            data['evidence'].append(dict(template, id=eid, record_ids=[record['id']]))
+        data['records'][1]['source_url'] = 'https://reader:masked@example.org/old'
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            write_bundle(data, folder, render)
+            catalog = (folder / 'catalog.html').read_text(encoding='utf-8')
+            main = (folder / 'report.html').read_text(encoding='utf-8')
+            self.assertIn('href="./report.html#catalog"', catalog)
+            self.assertIn('公开示例 &lt;标题&gt;', catalog)
+            self.assertIn('href="https://example.org/record?x=1&amp;y=2" target="_blank" rel="noopener noreferrer"', catalog)
+            self.assertIn('class="screen-only legacy-source">https://reader:masked@example.org/old', catalog)
+            self.assertNotIn('href="https://reader:', catalog)
+            for eid in identifiers:
+                suffix = eid if eid in ('E02','E2') else '~' + eid.encode('utf-8').hex()
+                self.assertIn(f'href="./report.html#e-{suffix}"', catalog)
+                self.assertIn(f'href="#e-{suffix}"', main)
+                self.assertNotIn(f'href="./report.html#proof-{suffix}"', catalog)
+            with (folder / 'reading.csv').open(encoding='utf-8-sig', newline='') as stream:
+                rows = list(csv.reader(stream))
+            self.assertTrue(all(len(row) == 8 for row in rows))
+            self.assertEqual(rows[1][4], "' =1+1")
+            self.assertIn('引用,"核对"', rows[1][6])
+            self.assertNotIn(record['title'], str(rows))
+
+    def test_bundle_is_stable_across_key_order_and_json_roundtrip(self):
+        def reversed_keys(value):
+            if isinstance(value, dict):
+                return {k: reversed_keys(v) for k, v in reversed(tuple(value.items()))}
+            if isinstance(value, list):
+                return [reversed_keys(item) for item in value]
+            return value
+
+        def artifacts(folder):
+            return {path.name: path.read_bytes() for path in folder.iterdir()}
+
+        assets = Path(__file__).resolve().parents[1] / 'assets' / 'foresight'
+        v2 = json.loads((assets / 'steam-oven.example.json').read_text(encoding='utf-8'))
+        v1 = copy.deepcopy(v2)
+        v1['foresight']['version'] = 1
+        v3 = json.loads((assets / 'steam-oven.v3.example.json').read_text(encoding='utf-8'))
+        with tempfile.TemporaryDirectory() as directory:
+            first, second = Path(directory) / 'a', Path(directory) / 'b'
+            for sample in (fixture(), guided_fixture(), v1, v2, v3):
+                with self.subTest(schema=sample['schema_version'], foresight=sample.get('foresight', {}).get('version')):
+                    baseline = copy.deepcopy(sample)
+                    write_bundle(sample, first, render)
+                    baseline_files = artifacts(first)
+                    self.assertEqual(sample, baseline)
+                    variants = [reversed_keys(sample), json.loads(baseline_files['research-data.json'])]
+                    if sample is v3:
+                        guides = v3['reader_contract']['role_guides']
+                        order = ('management', 'rd', 'ip')
+                        for index in range(3):
+                            for keys in (order[index:] + order[:index], (order[index:] + order[:index])[::-1]):
+                                variant = copy.deepcopy(v3)
+                                variant['reader_contract']['role_guides'] = {role: guides[role] for role in keys}
+                                variants.append(variant)
+                    for variant in variants:
+                        write_bundle(variant, second, render)
+                        check_bundle(second)
+                        self.assertEqual(baseline_files, artifacts(second))
 
 if __name__=='__main__':unittest.main()

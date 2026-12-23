@@ -3,7 +3,7 @@
 This validates coverage and references, not the truth of the author's analysis.
 Old schema-2 reports remain valid without method_support.
 """
-from research_model import esc, chips, section, require_text, unique, references
+from core import chips, esc, references, unique
 
 METHODS = {'ifm': 'IfM 技术路线图思路', 'rand': 'RAND 稳健决策思路',
            'nasa': 'NASA 决策分析思路', 'morphology': '功能分解与形态分析',
@@ -21,149 +21,220 @@ BASES = {'measurement': '实测', 'model': '模型', 'inference': '工程推断'
          'disclosure': '原文披露', 'unknown': '证据不足'}
 
 
-def rows(obj, key):
-    value = obj.get(key, [])
-    if not isinstance(value, list) or any(not isinstance(x, dict) for x in value):
-        raise ValueError(key + ' must be a list of objects')
+def expect_object(value, path):
+    if not isinstance(value, dict):
+        raise ValueError(f'{path}: Expected object')  # noqa: TRY004 - validation API
+
+
+def indexed_rows(obj, key, path='', *, required=False):
+    field = f'{path}.{key}' if path else key
+    values = obj.get(key, None if required else [])
+    if not isinstance(values, list):
+        raise ValueError(f'{field}: Expected list')  # noqa: TRY004 - validation API
+    entries = []
+    for index, value in enumerate(values):
+        item_path = f'{field}[{index}]'
+        expect_object(value, item_path)
+        entries.append((value, item_path))
+    return entries
+
+
+def text_fields(obj, keys, path):
+    for key in keys:
+        value = obj.get(key)
+        if not isinstance(value, str):
+            raise ValueError(f'{path}.{key}: Expected string')  # noqa: TRY004 - validation API
+        if not value.strip():
+            raise ValueError(f'{path}.{key}: Expected non-empty text')
+
+
+def enum_field(obj, key, choices, path):
+    text_fields(obj, (key,), path)
+    value = obj[key]
+    if value not in choices:
+        raise ValueError(f'{path}.{key}: Unknown value')
     return value
 
 
-def links(obj, key, allowed, required=False):
-    values = obj.get(key, [])
+def string_items(values, path):
+    if not isinstance(values, list):
+        raise ValueError(f'{path}: Expected list')  # noqa: TRY004 - validation API
+    for index, value in enumerate(values):
+        if not isinstance(value, str):
+            raise ValueError(f'{path}[{index}]: Expected string')  # noqa: TRY004 - validation API
+    return values
+
+
+def links(obj, key, allowed, path, *, required=False):
+    field = f'{path}.{key}'
+    values = string_items(obj.get(key, []), field)
     if required and not values:
-        raise ValueError('Missing ' + key)
-    if not isinstance(values, list) or any(not isinstance(x, str) for x in values):
-        raise ValueError('Invalid ' + key)
-    references(values, allowed, key)
+        raise ValueError(f'{field}: Expected at least one reference')
+    references(values, allowed, field)
+
+
+def ids_for(entries, label, path):
+    for row, field in entries:
+        text_fields(row, ('id',), field)
+    try:
+        return unique([row for row, _ in entries], label)
+    except ValueError as error:
+        raise ValueError(f'{path}: {error}') from error
+
+
+def validate_comparison(comparison, directions, evidence):
+    path = 'method_support.comparison'
+    expect_object(comparison, path)
+    text_fields(comparison, ('scope', 'baseline', 'depth'), path)
+    links(comparison, 'direction_ids', directions, path, required=True)
+    comparison_directions = set(comparison['direction_ids'])
+    criteria = indexed_rows(comparison, 'criteria', path)
+    scenarios = indexed_rows(comparison, 'scenarios', path)
+    uncertainties = indexed_rows(comparison, 'uncertainties', path)
+    criterion_ids = ids_for(criteria, 'criterion', f'{path}.criteria')
+    scenario_ids = ids_for(scenarios, 'scenario', f'{path}.scenarios')
+    uncertainty_ids = ids_for(uncertainties, 'uncertainty', f'{path}.uncertainties')
+    if not criteria or not scenarios:
+        raise ValueError(f'{path}: Comparison needs criteria and scenarios')
+    for finding, field in indexed_rows(comparison, 'shared_findings', path):
+        text_fields(finding, ('text',), field)
+        links(finding, 'evidence', evidence, field)
+    for criterion, field in criteria:
+        text_fields(criterion, ('name', 'requirement', 'basis'), field)
+        enum_field(criterion, 'kind', ('mandatory', 'preference'), field)
+        links(criterion, 'evidence', evidence, field)
+    for uncertainty, field in uncertainties:
+        text_fields(uncertainty, ('name', 'range', 'basis'), field)
+        links(uncertainty, 'evidence', evidence, field)
+    for scenario, field in scenarios:
+        text_fields(scenario, ('name', 'conditions', 'why_plausible', 'judgment'), field)
+        links(scenario, 'uncertainty_ids', uncertainty_ids, field)
+    expected = {(d, s, c) for d in comparison_directions for s in scenario_ids for c in criterion_ids}
+    found = set()
+    for cell, field in indexed_rows(comparison, 'cells', path):
+        text_fields(cell, ('direction_id', 'scenario_id', 'criterion_id', 'reason'), field)
+        key = (cell['direction_id'], cell['scenario_id'], cell['criterion_id'])
+        if key not in expected or key in found:
+            raise ValueError(f'{field}: Duplicate or unresolved comparison cell')
+        found.add(key)
+        status = enum_field(cell, 'status', STATES, field)
+        basis_type = enum_field(cell, 'basis_type', BASES, field)
+        links(cell, 'evidence', evidence, field, required=basis_type in ('measurement', 'model', 'disclosure'))
+        if basis_type == 'unknown' and status != 'unknown':
+            raise ValueError(f'{field}.status: Unknown basis cannot assert a result')
+    if found != expected:
+        raise ValueError(f'{path}.cells: Every candidate/scenario/criterion needs a cell; use unknown explicitly')
+    for item, field in indexed_rows(comparison, 'vulnerabilities', path):
+        text_fields(item, ('conditions', 'reason', 'adaptation', 'switch_signal'), field)
+        links(item, 'direction_ids', comparison_directions, field, required=True)
+        links(item, 'scenario_ids', scenario_ids, field, required=True)
+        links(item, 'evidence', evidence, field)
+    return scenario_ids, criterion_ids
+
+
+def validate_action(action, field, modes, plan_requested, allowed_links):
+    text_fields(action, ('question', 'decision', 'known', 'approach', 'priority_reason',
+                         'resources', 'timing', 'stop_rule', 'inconclusive'), field)
+    kind = enum_field(action, 'kind', ('document', 'records', 'interview', 'measurement', 'model', 'test'), field)
+    if kind in ('measurement', 'model', 'test') and 'decision' not in modes and plan_requested is not True:
+        raise ValueError(f'{field}.kind: A validation action requires decision mode or explicit plan request')
+    for key, allowed in allowed_links.items():
+        links(action, key, allowed, field, required=key == 'direction_ids')
+    outcomes = indexed_rows(action, 'outcomes', field)
+    outcome_ids = ids_for(outcomes, 'outcome', f'{field}.outcomes')
+    if len(outcomes) < 2:
+        raise ValueError(f'{field}.outcomes: Evidence action needs contrasting possible outcomes')
+    for outcome, path in outcomes:
+        text_fields(outcome, ('result', 'decision_change'), path)
+    status = enum_field(action, 'status', ('proposed', 'in_progress', 'completed'), field)
+    if status == 'completed':
+        result = action.get('result')
+        path = f'{field}.result'
+        expect_object(result, path)
+        text_fields(result, ('observed', 'decision_change', 'update_note'), path)
+        links(result, 'evidence', allowed_links['evidence'], path, required=True)
+        enum_field(result, 'outcome_id', outcome_ids | {'inconclusive'}, path)
+    elif 'result' in action:
+        raise ValueError(f'{field}.result: A proposed action cannot contain a completed result')
+    if 'access' in action:
+        enum_field(action, 'access', ('available', 'external', 'unavailable'), field)
+    for key in ('current_judgment', 'remaining_reason'):
+        if action.get(key) is not None and not isinstance(action[key], str):
+            raise ValueError(f'{field}.{key}: Expected string')
+    for attempt, path in indexed_rows(action, 'attempts', field):
+        text_fields(attempt, ('source', 'work', 'finding'), path)
+        links(attempt, 'evidence', allowed_links['evidence'], path)
+
+
+def validate_research_check(review, data, actions):
+    path = 'method_support.research_check'
+    expect_object(review, path)
+    status = enum_field(review, 'status', ('in_progress', 'ready'), path)
+    text_fields(review, ('data_version', 'content_review', 'reading_review'), path)
+    text_fields(data, ('data_version',), 'report')
+    if review['data_version'] != data['data_version']:
+        raise ValueError(f'{path}.data_version: Research check refers to a different data version')
+    if status == 'ready':
+        for action, field in actions:
+            if action['status'] == 'completed':
+                continue
+            if action.get('access') not in ('external', 'unavailable'):
+                raise ValueError(f'{field}.access: Complete accessible evidence work before marking research ready')
+            text_fields(action, ('current_judgment', 'remaining_reason'), field)
+            if action['access'] == 'unavailable' and not action.get('attempts'):
+                raise ValueError(f'{field}.attempts: Unavailable evidence needs a record of actual attempts')
 
 
 def validate_support(data):
-    if 'method_support' not in data:
+    expect_object(data, 'report')
+    path = 'method_support'
+    if path not in data:
         return
-    support = data['method_support']
-    if not isinstance(support, dict) or support.get('version') != 1:
+    support = data[path]
+    expect_object(support, path)
+    if type(support.get('version')) is not int or support['version'] != 1:
         raise ValueError('method_support.version must be 1')
-    evidence = {e['id'] for e in data['evidence']}
-    directions = {d['id'] for d in data['directions']}
-    routes = {r['id'] for r in data['routes']}
-    opportunities = rows(support, 'opportunities')
-    opportunity_ids = unique(opportunities, 'opportunity')
-    for item in opportunities:
-        require_text(item, ['name', 'need', 'capability', 'mechanism', 'prerequisites', 'next_condition'])
-        if item.get('need_state') not in ('hypothesis', 'stated_goal', 'observed'):
-            raise ValueError('Specify opportunity need_state')
-        links(item, 'direction_ids', directions, True)
-        links(item, 'route_ids', routes)
-        links(item, 'evidence', evidence)
-        links(item, 'need_evidence', evidence, item['need_state'] == 'observed')
-        if item['need_state'] == 'stated_goal': require_text(item, ['goal_source'])
+    evidence = ids_for(indexed_rows(data, 'evidence', required=True), 'evidence', 'evidence')
+    directions = ids_for(indexed_rows(data, 'directions', required=True), 'direction', 'directions')
+    routes = ids_for(indexed_rows(data, 'routes', required=True), 'route', 'routes')
+    modes = string_items(data.get('modes', []), 'modes')
+    opportunities = indexed_rows(support, 'opportunities', path)
+    opportunity_ids = ids_for(opportunities, 'opportunity', f'{path}.opportunities')
+    for item, field in opportunities:
+        text_fields(item, ('name', 'need', 'capability', 'mechanism', 'prerequisites', 'next_condition'), field)
+        state = enum_field(item, 'need_state', ('hypothesis', 'stated_goal', 'observed'), field)
+        links(item, 'direction_ids', directions, field, required=True)
+        links(item, 'route_ids', routes, field)
+        links(item, 'evidence', evidence, field)
+        links(item, 'need_evidence', evidence, field, required=state == 'observed')
+        if state == 'stated_goal':
+            text_fields(item, ('goal_source',), field)
+        elif item.get('goal_source') is not None and not isinstance(item['goal_source'], str):
+            raise ValueError(f'{field}.goal_source: Expected string')
 
     comparison = support.get('comparison')
     scenario_ids, criterion_ids = set(), set()
     if comparison is not None:
-        if not isinstance(comparison, dict): raise ValueError('comparison must be an object')
-        require_text(comparison, ['scope', 'baseline', 'depth'])
-        links(comparison, 'direction_ids', directions, True)
-        criteria = rows(comparison, 'criteria')
-        scenarios = rows(comparison, 'scenarios')
-        uncertainties = rows(comparison, 'uncertainties')
-        criterion_ids = unique(criteria, 'criterion')
-        scenario_ids = unique(scenarios, 'scenario')
-        uncertainty_ids = unique(uncertainties, 'uncertainty')
-        if not criteria or not scenarios: raise ValueError('Comparison needs criteria and scenarios')
-        for finding in rows(comparison, 'shared_findings'):
-            require_text(finding, ['text'])
-            links(finding, 'evidence', evidence)
-        for c in criteria:
-            require_text(c, ['name', 'requirement', 'basis'])
-            if c.get('kind') not in ('mandatory', 'preference'): raise ValueError('Invalid criterion kind')
-            links(c, 'evidence', evidence)
-        for u in uncertainties:
-            require_text(u, ['name', 'range', 'basis'])
-            links(u, 'evidence', evidence)
-        for s in scenarios:
-            require_text(s, ['name', 'conditions', 'why_plausible', 'judgment'])
-            links(s, 'uncertainty_ids', uncertainty_ids)
-        expected = {(d, s, c) for d in comparison['direction_ids'] for s in scenario_ids for c in criterion_ids}
-        found = set()
-        for cell in rows(comparison, 'cells'):
-            require_text(cell, ['direction_id', 'scenario_id', 'criterion_id', 'reason'])
-            key = (cell['direction_id'], cell['scenario_id'], cell['criterion_id'])
-            if key not in expected or key in found: raise ValueError('Duplicate or unresolved comparison cell')
-            found.add(key)
-            if cell.get('status') not in STATES or cell.get('basis_type') not in BASES:
-                raise ValueError('Invalid comparison judgment')
-            links(cell, 'evidence', evidence, cell['basis_type'] in ('measurement', 'model', 'disclosure'))
-            if cell['basis_type'] == 'unknown' and cell['status'] != 'unknown':
-                raise ValueError('Unknown basis cannot assert a result')
-        if found != expected: raise ValueError('Every candidate/scenario/criterion needs a cell; use unknown explicitly')
-        for item in rows(comparison, 'vulnerabilities'):
-            require_text(item, ['conditions', 'reason', 'adaptation', 'switch_signal'])
-            links(item, 'direction_ids', set(comparison['direction_ids']), True)
-            links(item, 'scenario_ids', scenario_ids, True)
-            links(item, 'evidence', evidence)
+        scenario_ids, criterion_ids = validate_comparison(comparison, directions, evidence)
+    allowed_links = {'direction_ids': directions, 'opportunity_ids': opportunity_ids, 'scenario_ids': scenario_ids,
+                     'criterion_ids': criterion_ids, 'evidence': evidence}
+    actions = indexed_rows(support, 'evidence_actions', path)
+    ids_for(actions, 'evidence action', f'{path}.evidence_actions')
+    for action, field in actions:
+        validate_action(action, field, modes, data.get('plan_requested'), allowed_links)
+    if 'research_check' in support:
+        validate_research_check(support['research_check'], data, actions)
 
-    actions = rows(support, 'evidence_actions')
-    unique(actions, 'evidence action')
-    for action in actions:
-        require_text(action, ['question', 'decision', 'known', 'approach', 'priority_reason', 'resources', 'timing', 'stop_rule', 'inconclusive'])
-        if action.get('kind') not in ('document', 'records', 'interview', 'measurement', 'model', 'test'):
-            raise ValueError('Invalid evidence action kind')
-        if action['kind'] in ('measurement', 'model', 'test') and 'decision' not in data['modes'] and data.get('plan_requested') is not True:
-            raise ValueError('A validation action requires decision mode or explicit plan request')
-        links(action, 'direction_ids', directions, True)
-        links(action, 'opportunity_ids', opportunity_ids)
-        links(action, 'scenario_ids', scenario_ids)
-        links(action, 'criterion_ids', criterion_ids)
-        links(action, 'evidence', evidence)
-        outcomes = rows(action, 'outcomes')
-        unique(outcomes, 'outcome')
-        if len(outcomes) < 2: raise ValueError('Evidence action needs contrasting possible outcomes')
-        for outcome in outcomes: require_text(outcome, ['result', 'decision_change'])
-        if action.get('status') not in ('proposed', 'in_progress', 'completed'):
-            raise ValueError('Invalid evidence action status')
-        if action['status'] == 'completed':
-            result = action.get('result')
-            if not isinstance(result, dict): raise ValueError('Completed action needs actual result')
-            require_text(result, ['observed', 'decision_change', 'update_note'])
-            links(result, 'evidence', evidence, True)
-            if result.get('outcome_id') not in {x['id'] for x in outcomes} | {'inconclusive'}:
-                raise ValueError('Actual result must identify its outcome or inconclusive')
-        elif 'result' in action:
-            raise ValueError('A proposed action cannot contain a completed result')
-        if 'access' in action and action['access'] not in ('available', 'external', 'unavailable'):
-            raise ValueError('Invalid evidence access state')
-        for attempt in rows(action, 'attempts'):
-            require_text(attempt, ['source', 'work', 'finding'])
-            links(attempt, 'evidence', evidence)
-
-    review = support.get('research_check')
-    if review is not None:
-        if not isinstance(review, dict) or review.get('status') not in ('in_progress', 'ready'):
-            raise ValueError('Invalid research check status')
-        require_text(review, ['data_version', 'content_review', 'reading_review'])
-        if review['data_version'] != data['data_version']:
-            raise ValueError('Research check refers to a different data version')
-        if review['status'] == 'ready':
-            for action in actions:
-                if action['status'] == 'completed':
-                    continue
-                if action.get('access') not in ('external', 'unavailable'):
-                    raise ValueError('Complete accessible evidence work before marking research ready')
-                require_text(action, ['current_judgment', 'remaining_reason'])
-                if action['access'] == 'unavailable' and not action.get('attempts'):
-                    raise ValueError('Unavailable evidence needs a record of actual attempts')
-
-    method_notes = rows(support, 'method_notes')
     seen = set()
-    for note in method_notes:
-        method = note.get('method')
-        if method not in METHODS or method in seen: raise ValueError('Unknown or duplicate method note')
+    for note, field in indexed_rows(support, 'method_notes', path):
+        method = enum_field(note, 'method', METHODS, field)
+        if method in seen:
+            raise ValueError(f'{field}.method: Duplicate method note')
         seen.add(method)
-        require_text(note, ['trigger', 'inputs', 'work', 'result', 'limits'])
-        links(note, 'evidence', evidence)
-        if method == 'doe' and 'decision' not in data['modes'] and data.get('plan_requested') is not True:
-            raise ValueError('DOE needs a requested validation task')
+        text_fields(note, ('trigger', 'inputs', 'work', 'result', 'limits'), field)
+        links(note, 'evidence', evidence, field)
+        if method == 'doe' and 'decision' not in modes and data.get('plan_requested') is not True:
+            raise ValueError(f'{field}.method: DOE needs a requested validation task')
 
 
 def paragraph(label, value):

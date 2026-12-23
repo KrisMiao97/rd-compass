@@ -5,53 +5,50 @@ All dependencies are Python standard library modules.
 """
 import csv
 import hashlib
-import html
+import inspect
 import io
 import json
 import os
-from pathlib import Path
-import re
 import tempfile
 from datetime import date
-from evidence_ids import evidence_anchor
+from pathlib import Path
+
 import reader_contract
+from core import (
+    DATES,
+    canonical,
+    chips,
+    esc,
+    evidence_anchor,
+    fingerprint,
+    references,
+    require_text,
+    rows,
+    section,
+    unique,
+)
+from foresight_report import validate_foresight, validate_v3_top_level
+from legacy_v1 import (
+    comparison_body,
+    evidence_body,
+    followup_body,
+    report_document,
+    section_content,  # noqa: F401 - historical public re-export
+    validate_legacy,
+)
+from method_support import disclosure, method_badge, render_support, validate_support
+from reading_catalog import (
+    HEADERS,
+    READING,
+    REVIEW,
+    catalog_document,
+    catalog_rows,
+    catalog_table,
+)
 
 MODES = {'technology': '技术理解与演进', 'opportunity': '研发机会探索', 'decision': '路线比较与立项准备'}
-READING = {'not_started': '未开始', 'screened': '初筛', 'targeted': '定点补读', 'complete': '完整阅读'}
-REVIEW = {'not_reviewed': '未复核', 'self_checked': '原分析者回查', 'independent': '独立复核'}
-DATES = {'publication': '专利公开', 'grant': '授权公告', 'product_release': '产品发布', 'source_date': '资料日期', 'unknown': '日期类型未知'}
 KINDS = {'conditional_candidate': '条件候选', 'research_priority': '优先研究', 'comparison_baseline': '比较基准', 'performance_comparison': '性能比较'}
 COMPARATOR_BASES = {'disclosure': '原文披露', 'engineering_baseline': '工程对照设定'}
-
-def esc(value):
-    return html.escape(str(value), quote=True)
-
-def canonical(data):
-    return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
-
-def fingerprint(data):
-    return hashlib.sha256(canonical(data).encode('utf-8')).hexdigest()
-
-def require_text(obj, keys):
-    for key in keys:
-        if not isinstance(obj.get(key), str) or not obj[key].strip():
-            raise ValueError('Missing text: ' + key)
-
-def unique(rows, label):
-    if not isinstance(rows, list): raise ValueError(label + ' must be a list')
-    found = set()
-    for row in rows:
-        require_text(row, ['id'])
-        if row['id'] in found or (label != 'evidence' and not re.fullmatch(r'[A-Za-z][A-Za-z0-9_.-]*', row['id'])):
-            raise ValueError('Duplicate or invalid ' + label + ' ID')
-        if label == 'evidence': evidence_anchor(row['id'])
-        found.add(row['id'])
-    return found
-
-def references(values, allowed, label):
-    if (not isinstance(values, list) or any(not isinstance(x, str) or x not in allowed for x in values)
-            or len(values) != len(set(values))):
-        raise ValueError('Unresolved or duplicate ' + label + ' reference')
 
 def legacy_data(data):
     """Only reuse presentation of candidates and sources; do not invent research."""
@@ -79,7 +76,10 @@ def validate_recommendations(data):
                if any(isinstance(doc.get('number'), str) and doc['number'].strip()
                       for doc in row.get('documents', []))}
     seen = set()
-    for row in recommendations:
+    for index, row in enumerate(recommendations):
+        if data['schema_version'] == 4 and (not isinstance(row.get('change_condition'), str)
+                                             or not row['change_condition'].strip()):
+            raise ValueError(f'recommendations[{index}].change_condition: expected nonempty text')
         require_text(row, ['direction_id', 'conditions', 'check'])
         direction_id = row['direction_id']
         if direction_id not in directions or (data['schema_version'] != 4 and direction_id in seen):
@@ -155,29 +155,56 @@ def validate_reader_generation(data, evidence_ids):
             raise ValueError(f'{direction["id"]}: explain initial state, trigger, motion, result and reset in order; state any gap in its block')
 
 
+def validate_foresight_shape(data):
+    validate_v3_top_level(data)
+    reader = data.get('reader_contract')
+    if not isinstance(reader, dict):
+        raise ValueError('reader_contract: expected an object')  # noqa: TRY004 - validation API
+    market = reader.get('market_search')
+    if not isinstance(market, dict) or ('scope' in market and not isinstance(market['scope'], dict)):
+        raise ValueError('reader_contract.market_search: expected object with an optional scope object')
+    for key in ('questions', 'assessments', 'decision_summary'):
+        items = reader.get(key, [])
+        if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+            raise ValueError(f'reader_contract.{key}: expected a list of objects')
+    for key in ('background', 'timeline', 'plan'):
+        items = data.get(key, [])
+        if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+            raise ValueError(f'{key}: expected a list of objects')
+    for index, node in enumerate(data.get('timeline', [])):
+        if node.get('date') is not None and not isinstance(node['date'], str):
+            raise ValueError(f'timeline[{index}].date: expected ISO date text')
+
+
 def validate_v2(data):
-    if not isinstance(data, dict) or data.get('schema_version') not in (2, 3, 4):
+    if not isinstance(data, dict) or type(data.get('schema_version')) is not int or data['schema_version'] not in (2, 3, 4):
         raise ValueError('schema_version must be 2, 3 or 4')
+    if 'report_contract_version' in data and type(data['report_contract_version']) is not int:
+        raise ValueError('report_contract_version must be an integer')
     future = data['schema_version'] == 4
     if future and (data.get('report_contract_version') != 3 or not isinstance(data.get('foresight'),dict)):
         raise ValueError('Schema 4 requires report_contract_version 3 and a foresight record')
+    if future:
+        validate_foresight_shape(data)
     if not future and ('foresight' in data or data.get('report_contract_version') == 3 or any('action_kind' in r or 'horizon_ids' in r for r in data.get('recommendations',[]) if isinstance(r,dict))):
         raise ValueError('Future-report fields require explicit migration to schema 4')
     require_text(data, ['title', 'cutoff', 'finding', 'boundary', 'data_version'])
     date.fromisoformat(data['cutoff'])
     modes = data.get('modes')
     allowed_modes = set(MODES) | ({'foresight'} if future else set())
-    if not isinstance(modes, list) or not modes or len(modes) != len(set(modes)) or any(x not in allowed_modes for x in modes):
+    if (not isinstance(modes, list) or not modes or any(not isinstance(x, str) or x not in allowed_modes for x in modes)
+            or len(modes) != len(set(modes))):
         raise ValueError('Select valid research modes')
     for key in ('records', 'routes', 'directions', 'evidence'):
-        if not isinstance(data.get(key), list): raise ValueError(key + ' must be a list')
+        rows(data, key)
     record_ids = unique(data['records'], 'record')
     route_ids = unique(data['routes'], 'route')
     evidence_ids = unique(data['evidence'], 'evidence')
     if data.get('report_contract_version') in (1, 2, 3) and 'reader_contract' not in data:
         raise ValueError('New report contract requires reader_contract')
     if 'reader_contract' in data:
-        reader_contract.validate(data['reader_contract'], evidence_ids)
+        reader_contract.validate(data['reader_contract'], evidence_ids,
+                                 validate_chapters=future and data['foresight'].get('version') == 3)
     if 'technology' in modes:
         if not data.get('background'): raise ValueError('Technology mode needs product context (known facts or explicit unknowns)')
         require_text(data, ['current_landscape'])
@@ -189,13 +216,15 @@ def validate_v2(data):
     for record in data['records']:
         require_text(record, ['document_id', 'read_scope'])
         if not isinstance(record.get('in_sample'), bool): raise ValueError('Record in_sample must be boolean')
-        if record.get('reading') not in READING or record.get('review') not in REVIEW:
+        if record.get('reading') not in tuple(READING) or record.get('review') not in tuple(REVIEW):
             raise ValueError('Invalid reading/review state')
         if record['review'] == 'independent': require_text(record, ['reviewer', 'review_scope'])
+    validate_legacy(legacy_data(data))
     for evidence in data['evidence']:
         references(evidence.get('record_ids', []), record_ids, 'source record')
-        for doc in evidence.get('documents', []):
-            for location in doc.get('locations', []): require_text(location, ['statement', 'locator'])
+        for doc in rows(evidence, 'documents', optional=True):
+            for location in rows(doc, 'locations', optional=True):
+                require_text(location, ['statement', 'locator'])
     for route in data['routes']:
         require_text(route, ['name', 'task', 'mechanism', 'development', 'limitations'])
         references(route.get('evidence', []), evidence_ids, 'route evidence')
@@ -215,14 +244,15 @@ def validate_v2(data):
             require_text(direction, ['comparison_conditions'])
             if not direction.get('comparison_evidence'): raise ValueError('Performance comparison needs cited comparative evidence')
             references(direction['comparison_evidence'], evidence_ids, 'performance evidence')
-    previous = ''
+    previous = None
     for node in data.get('timeline', []):
         require_text(node, ['title', 'change', 'document_id'])
-        if node.get('date_type') not in DATES: raise ValueError('Timeline date_type is required')
+        if node.get('date_type') not in tuple(DATES): raise ValueError('Timeline date_type is required')
         if node.get('date') is not None:
-            date.fromisoformat(node['date'])
-            if node['date'] < previous: raise ValueError('Known events must be sorted by event date')
-            previous = node['date']
+            current = date.fromisoformat(node['date'])
+            if previous is not None and current < previous:
+                raise ValueError('Known events must be sorted by event date')
+            previous = current
         if not node.get('evidence'): raise ValueError('Timeline event needs evidence')
         references(node['evidence'], evidence_ids, 'timeline evidence')
         references(node.get('route_ids', []), route_ids, 'timeline route')
@@ -240,16 +270,11 @@ def validate_v2(data):
         if 'decision' not in modes and data.get('plan_requested') is not True:
             raise ValueError('A work plan requires decision mode or an explicit plan request')
         for block in data['plan']: require_text(block, ['title', 'text'])
-    # Preserve existing source URL, evidence ID, candidate and image checks.
-    from render_report import validate_legacy
-    validate_legacy(legacy_data(data))
     validate_recommendations(data)
     if data.get('report_contract_version') in (2, 3):
         validate_reader_generation(data, evidence_ids)
-    from method_support import validate_support
     validate_support(data)
     if future:
-        from foresight_report import validate_foresight
         validate_foresight(data)
 
 def coverage(data):
@@ -260,17 +285,6 @@ def coverage(data):
             'detailed_cards': len(data['evidence']), 'records_linked_to_cards': len(linked),
             'sample_reading': {k: sum(r['reading'] == k for r in sample) for k in READING},
             'sample_review': {k: sum(r['review'] == k for r in sample) for k in REVIEW}}
-
-def chips(ids):
-    return ''.join(f'<a class="e-link" href="#e-{evidence_anchor(x)}">{esc(x)} 证据</a>' for x in ids)
-
-def section(key, title, body, note=''):
-    return f'<section id="{key}"><div class="section-head"><h2>{esc(title)}</h2><p>{esc(note)}</p></div>{body}</section>'
-
-def section_content(markup):
-    match = re.fullmatch(r'<section id="[^"]+"><div class="section-head">.*?</div>(.*)</section>', markup, re.S)
-    if not match: raise ValueError('Cannot preserve inherited report section')
-    return match[1]
 
 def recommendation_detail(row):
     comparator = row['comparator']
@@ -288,7 +302,6 @@ def recommendation_detail(row):
     )
 
 def reader_directions(data):
-    from method_support import disclosure, method_badge
     body = method_badge('ifm', data) if data.get('method_support', {}).get('opportunities') else ''
     route_names = {r['id']: r['name'] for r in data['routes']}
     recommendations = {row['direction_id']: row for row in data.get('recommendations', [])}
@@ -321,10 +334,9 @@ def reader_directions(data):
         body += '</article>'
     return body
 
-def render_v2(data, legacy_renderer):
+def render_v2(data, legacy_renderer=None):
+    """Render from shared components. Accept the historical renderer parameter for callers."""
     validate_v2(data)
-    base = legacy_renderer(legacy_data(data))
-    inherited = {m[1]: m[0] for m in re.findall(r'(<section id="([^"]+)".*?</section>)', base, re.S)}
     parts = {}
     if data.get('decision_context'):
         parts['decision'] = section('decision', '比较目标与约束', '<p>'+esc(data['decision_context'])+'</p>')
@@ -347,36 +359,25 @@ def render_v2(data, legacy_renderer):
                 body += f'<p><strong>{label}：</strong>{esc(r[key])}</p>'
             body += chips(r.get('evidence',[]))+'</article>'
         parts['existing'] = section('existing','现有技术路线与发展',body)
-    from method_support import render_support, disclosure
     support = render_support(data)
     if data['directions']:
         parts['routes'] = section('routes', '哪些改变值得研究', reader_directions(data) + support.get('opportunities', ''))
-        comparison = support.get('comparison', section_content(inherited['compare']))
+        comparison = support['comparison'] if 'comparison' in support else comparison_body(data['directions'])
         parts['compare'] = section('compare', '条件比较与当前建议', comparison + support.get('remaining', ''))
     elif support.get('remaining'):
         parts['compare'] = section('compare', '当前判断与关键条件', support['remaining'])
-    # Explicit source statements support several locations in one document.
-    evidence = inherited['evidence'].replace('逐条看了哪些证据','详细证据卡与原文定位').replace('个条目','张详细证据卡')
-    for e in data['evidence']:
-        locations = ''.join(f'<p><strong>{esc(doc["number"])}：</strong>{esc(loc["statement"])} · {esc(loc["locator"])}</p>'
-                            for doc in e.get('documents',[]) for loc in doc.get('locations',[]))
-        target = f'<p><strong>原文位置：</strong>{esc(e["location"])}</p>'
-        pattern = r'(<details class="evidence-item" id="e-'+re.escape(evidence_anchor(e['id']))+r'".*?</details>)'
-        evidence = re.sub(pattern,lambda m:m[1].replace(target,target+locations),evidence,flags=re.S)
-    parts['evidence'] = evidence
     if data.get('plan'):
         parts['plan'] = section('plan','按任务需要展开的验证安排',''.join(f'<h3>{esc(b["title"])}</h3><p>{esc(b["text"])}</p>' for b in data['plan']))
     counts = coverage(data)
     source_body = '<p class="key">主样本记录 ' + str(counts['sample_records']) + ' 条；补充记录 ' + str(counts['supplement_records']) + ' 条；详细证据卡 ' + str(counts['detailed_cards']) + ' 张。记录、实际阅读与复核分别注明。</p>'
-    source_body += disclosure('evidence', '专利证据与原文定位', section_content(parts.pop('evidence')))
+    source_body += disclosure('evidence', '专利证据与原文定位', evidence_body(data['directions'], data['evidence'], include_locations=True))
     source_body += disclosure('catalog', '逐件阅读与复核记录', catalog_table(data))
     source_body += support.get('research-log', '') + support.get('method-use', '')
-    source_body += disclosure('next', '研究范围与补充说明', section_content(inherited['next']))
+    source_body += disclosure('next', '研究范围与补充说明', followup_body(data))
     parts['sources'] = section('sources', '证据与研究记录', source_body)
     order = (['decision'] if 'decision' in parts else []) + ['background','timeline','existing','routes','compare','plan','sources']
     names = {'summary':'研究结论','decision':'目标与约束','background':'产品与问题','timeline':'技术时间图','existing':'现有路线','routes':'研发机会','compare':'条件与建议','plan':'验证安排','sources':'依据与记录'}
     nav = ''.join(f'<a href="#{key}">{names[key]}</a>' for key in ['summary']+order if key=='summary' or key in parts)
-    counts = coverage(data)
     identity = fingerprint(data)
     guided = data.get('report_contract_version') == 2
     date_label = '基础资料记录截至' if guided else '资料截至'
@@ -412,36 +413,43 @@ def render_v2(data, legacy_renderer):
         )
         order.insert(order.index('sources'), 'answers')
     body = summary + ''.join(parts[key] for key in order if key in parts) + f'<footer>研发罗盘 · {esc(data["data_version"])}<span hidden data-fingerprint="{identity}"></span></footer></main>'
-    base = re.sub(r'<header class="top">.*?</main>', lambda _: body, base, count=1, flags=re.S)
-    if contract:
-        base = base.replace('</head>', '<style>' + reader_contract.STYLE + '</style></head>')
-        base = base.replace('</body>', '<script>' + reader_contract.SCRIPT + '</script></body>')
-    payload = canonical(data).replace('<','\\u003c').replace('\u2028','\\u2028').replace('\u2029','\\u2029')
-    return re.sub(r'(<script id="report-data" type="application/json">).*?(</script>)',lambda m:m[1]+payload+m[2],base,flags=re.S)
+    return report_document(data['title'], body, canonical(data),
+                           style=reader_contract.STYLE if contract else '',
+                           script=reader_contract.SCRIPT if contract else '')
 
-def catalog_rows(data):
-    for r in data['records']:
-        cards = [e['id'] for e in data['evidence'] if r['id'] in e.get('record_ids',[])]
-        yield [r['id'],r['document_id'],'主样本' if r['in_sample'] else '补充',READING[r['reading']],r['read_scope'],REVIEW[r['review']],', '.join(cards),data['data_version']]
 
-HEADERS = ['记录ID','文献及版本','来源范围','阅读状态','实际阅读范围','复核状态','关联证据卡','数据版本']
+def _csv_cell(value):
+    if isinstance(value, str) and value.lstrip().startswith(('=', '+', '-', '@')):
+        return "'" + value
+    return value
 
-def catalog_table(data):
-    return '<div class="table-wrap generic"><table><thead><tr>'+''.join('<th>'+x+'</th>' for x in HEADERS)+'</tr></thead><tbody>'+''.join('<tr>'+''.join(f'<td data-label="{h}">{esc(v)}</td>' for h,v in zip(HEADERS,row))+'</tr>' for row in catalog_rows(data))+'</tbody></table></div>'
 
 def write_bundle(data, folder, renderer):
     validate_v2(data)
-    rendered = renderer(data)
-    identity = fingerprint(data)
+    json_data = canonical(data).encode('utf-8')
+    identity = hashlib.sha256(json_data).hexdigest()
+    try:
+        parameter = inspect.signature(renderer).parameters.get('bundle_mode')
+    except (TypeError, ValueError):
+        parameter = None
+    supports_bundle = parameter is not None and parameter.kind in (
+        inspect.Parameter.KEYWORD_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    rendered = renderer(data, bundle_mode=True) if supports_bundle else renderer(data)
     stream = io.StringIO(newline='')
-    writer = csv.writer(stream); writer.writerow(HEADERS); writer.writerows(catalog_rows(data))
-    catalog = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>逐件阅读记录</title><style>body{font:16px/1.8 system-ui;margin:24px}table{border-collapse:collapse}td,th{border:1px solid #bbc;padding:10px;vertical-align:top}.table-wrap{overflow:auto}</style><h1>逐件阅读记录</h1><p>'+esc(data['data_version'])+'</p><a href="report.html#catalog">返回研究报告</a>'+catalog_table(data)+f'<p hidden>{identity}</p></html>'
+    writer = csv.writer(stream)
+    writer.writerow(HEADERS)
+    writer.writerows([_csv_cell(cell) for cell in row] for row in catalog_rows(data))
+    catalog = catalog_document(data)
     files = {'report.html': rendered.encode('utf-8'), 'catalog.html': catalog.encode('utf-8'),
-             'reading.csv': ('\ufeff'+stream.getvalue()).encode('utf-8'), 'research-data.json': canonical(data).encode('utf-8')}
+             'reading.csv': ('\ufeff'+stream.getvalue()).encode('utf-8'), 'research-data.json': json_data}
     manifest = {'data_version':data['data_version'],'data_fingerprint':identity,'coverage':coverage(data),
                 'files':{name:hashlib.sha256(content).hexdigest() for name,content in files.items()}}
     files['manifest.json'] = json.dumps(manifest,ensure_ascii=False,indent=2).encode('utf-8')
-    folder=Path(folder); folder.mkdir(parents=True,exist_ok=True)
+    folder = Path(folder)
+    for name in files:
+        if (folder / name).is_dir():
+            raise ValueError(f'Bundle target is a directory: {name}')
+    folder.mkdir(parents=True, exist_ok=True)
     # All content is prepared before mutation. Manifest is committed last; a crash
     # between files is detectable by check_bundle, not falsely called atomic.
     with tempfile.TemporaryDirectory(dir=folder) as staging:

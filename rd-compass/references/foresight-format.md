@@ -4,18 +4,18 @@
 
 ```text
 python scripts/render_report.py --foresight-template 我的填写模板
-python scripts/render_report.py assets/foresight/steam-oven.example.json --bundle 蒸汽烤箱示例
+python scripts/render_report.py assets/foresight/steam-oven.v3.example.json --bundle 蒸汽烤箱示例
 python scripts/render_report.py --check-bundle 蒸汽烤箱示例
 python scripts/render_report.py 项目研究数据.json --output 项目报告.html
 ```
 
-真实项目使用自己的研究数据。内置案例展示结构及有记录的公开材料，可用来试运行。复用格式时替换对象、事实、日期、原文和判断。完整成品包包括报告、逐件阅读页、阅读 CSV、研究数据和文件校验清单。单独打开报告也能查证据、看阅读清单并下载已确认的交互填写模板。包检查仅核对文件一致性。
+[公开合成样板](../assets/foresight/steam-oven.v3.example.json)供试运行。真实项目按原件填写事实与判断。`bundle_mode=False` 生成单文件，无相邻文件链接。`True` 增加独立台账、CSV 与 JSON 入口。两种报告均无损内嵌完整研究 JSON，下载与包内 JSON 字节一致，外发前确认附图及数据已脱敏。空白填写簿用 `--foresight-template` 单独导出。包检查核对文件一致性。
 
 ## 哪些文字需要在建议旁就能读懂
 
-首段 finding 概括已观察到的变化。各时间视野的 answer 写给首次看到该建议的人，说明对象、场景、原因和下一项决定，boundary 保留关键限制。第 6 章用候选的 narrative 及适用时的 process 说明基线、拟改的部件或步骤、证据性质和未知。第 8 章每个方向用 conclusion 概括最接近的公开内容及最影响决定的缺口，计数和来源仍保留。
+`finding` 概括观察。`answer` 写对象、场景、原因和下一项决定，`boundary` 留关键限制。比较章用 `narrative` 及适用的 `process` 写基线、改动、证据性质及未知。第 8 章用 `conclusion` 总结最近公开内容及决策缺口，保留计数与来源。
 
-工程验证的 comparator 写明简单对照与具体差异，check 写同工况的观察方法。change_condition 是改变本项安排的条件。elimination.trigger 和 action 说明何时放弃或调整候选。同项中两处触发和处置一致时生成器显示一次，含不同适用组别或条件时分别显示。近义重复由作者按适用范围核对。能力储备按用途填写留存成果和失效处理。原数据缺少参数时标明未知，继续使用原有字段与证据编号。
+`comparator` 写简单对照与差异，`check` 写同工况观测，`change_condition` 写改选条件，`elimination.trigger` 与 `action` 写何时淘汰或调整。触发与处置相同则合并，适用组别或条件不同则分别展示。近义重复由作者复核。能力储备写成果用途及失效处置。参数缺失标未知，保留字段和证据编号。
 
 ## 新预研报告的首读字段
 
@@ -26,7 +26,7 @@ python scripts/render_report.py 项目研究数据.json --output 项目报告.ht
 
 ## 数据怎样对应报告
 
-沿用[常规报告的数据](output-format.md)与原证据编号。新报告指定 `schema_version: 4`、`report_contract_version: 3`、`foresight.version: 2`（历史 version 1 仍可生成）。每个时间视野各对应一个 `reader_contract.questions` 问题。明确完整预研时用 `scope: full`，模式含 technology、opportunity、foresight；约定仅研究一部分时用 limited，并写清限制。项目未完成可用 `method_support.research_check.status: in_progress`，按真实状态登记复核。常规研究和原有 schema 1–3 沿用原流程。
+沿用[常规报告的数据](output-format.md)与原证据编号。新稿显式填写 `schema_version: 4`、`report_contract_version: 3`、`foresight.version: 3`。4/3/1–2 按旧章序读取，显式 `series` 仍须校验。每个时间视野各对应一个 `reader_contract.questions` 问题。明确完整预研时用 `scope: full`，模式含 technology、opportunity、foresight；约定仅研究一部分时用 limited，并写清限制。项目未完成可用 `method_support.research_check.status: in_progress`，按真实状态登记复核。常规研究和原有 schema 1–3 沿用原流程。
 
 | 字段 | 用法 |
 | --- | --- |
@@ -38,17 +38,25 @@ python scripts/render_report.py 项目研究数据.json --output 项目报告.ht
 | readiness | 每方向先写 bottleneck 说明最先影响投入的瓶颈。dimensions 包含 performance、integration、production、durability。各写 judgment、gap、evidence、status。可用 supported、partial、unknown；无支持材料的项保留 unknown。 |
 | direction_reviews | 每方向写 target、search_log、members、closest、structure_gap、performance_gap、next_step、completion、conclusion。每个 member 引一条 record_id，列 family_id、family_basis、direct；判断披露时给 locator。定点原文已经明确写出的事实可另记在该 member 的 located_finding，填写 evidence_id、locator、text。它显示在计数前，不自动增加复核或披露同族数。未计数给 uncounted_reason。最接近项写 evidence_id、document_id、locator、match、difference；并列者按同一结构放入 equally_close。无从确定时用 null 并填写 closest_gap。 |
 | recommendations | 每项有稳定 id、direction_id、horizon_ids、action_kind、stance、conditions、check、evidence、change_condition。engineering_validation 还需比较对象和淘汰条件。capability_reserve 或 watch 需 alternative 与 review_trigger。stance 选 advance、hold、stop。同一方向有不同处理意见时，以 scope_explanation 解释适用范围。 |
-| roadmap | 节点列 id、title、horizon_ids、requires、condition、time_basis、action、fallback、evidence。from、to 可省略，也可用年份或完整日期。有兑现判断时，outcome 用 achieved 或 not_achieved，另引 outcome_evidence。空路线图写 roadmap_gap。 |
+| roadmap | 节点列 id、title、horizon_ids、requires、condition、time_basis、action、fallback、evidence。from、to 可省略，可填年份、YYYY-MM 或完整日期。年份起止按该年首日和末日判断，月份起止按该月首日和末日判断。有兑现判断时，outcome 用 achieved 或 not_achieved，另引 outcome_evidence。空路线图写 roadmap_gap。 |
 | portfolio、resource_boundary、update_note、revisit | 资源受限时如何取舍、哪些约束未知、这次更新了什么、下次拿到什么材料时查哪些结论。没有可列路线或方向时写 route_gap、candidate_gap。 |
 
-程序检查编号、时间视野、日期、文献版本和引用位置能否对上。遇到缺项或错引时退出并指出问题。是否属于同一实施方式、条件能否比较、两项证据是否独立，仍要按原文复核。成品出来后，先请试读者仅看正文复述两项决定，再逐条回到原件核查。有关阅读评审见[验收说明](reader-review.md)。
+程序校验编号、视野、日期、文献版本和位置。实施方式、工况可比性及来源独立性由人工回查。试读者先复述两项决定，再核原件。见[验收说明](reader-review.md)。
+
+### v3 结构与可选字段
+
+v3 用[新版章序](../DESIGN.md#前瞻-v3-章节)。根层仅接受本版声明的报告字段。
+
+`trends[].series` 与 `macro_trends.series` 共用口径：指标、单位、日期依据、证据和至少两期数据。同单位、日期依据和粒度才共轴，缺期断线，未完整尾期注明原因。`macro_trends.series[]` 必填唯一 `id`，供 `signals` 引用。也可仅给 `totals_table`。
+
+`foresight` 可填 `panorama`、`portfolio_rows`、`products`、`measurements`、`decisions`、`blind_spots`、`revisit_triggers`。产品注明来源，测量写工况及证据位置。图可给 `figures[].crop` 归一化矩形 `{x,y,w,h}`（不越界，宽高至少 0.1）。`readiness[].dimensions.<dim>.tier` 四档为 production/measured/disclosed/pending，缺档沿用三态。路线图 `requires_any` 至少满足一项，所选 `branches` 另验依赖，所有可能边的并集须无环。
+
+`recommendations[].gates` 可加通过、灰区、停止、备选及阈值依据，原试验必填项照填。`reader_contract.role_guides.<role>.chapters` 引本版章键或 ID。`records[].title`、`source_url` 供台账展示。
 
 ## 首次阅读与证据展开
 
-给每个 recommendation.first_read 写一个可选的 title，用目标对象和本次要做的决定命名。同一方向近期试验和未来能力可以有不同标题。mechanism 先交代部件位置或输入与作用过程，分清已有结构和拟改变的因素。comparison 写同条件基准、唯一改变的因素、实际观察和独立参照。控制指令、传感器信号和物理结果各能说明什么，按真实证据解释。decision 写观察到什么就保留、调整、停止或重新研究；只有另一项独立对照能解释的效果，留给那项对照。已有安全限制、互相干扰的试验和失效后的处置放在动作旁。证据缺时指出缺哪一环及对判断的影响。
+`recommendations[].first_read` 含可选 `title`，及说明作用过程、同工况对照和改选条件的 `mechanism`、`comparison`、`decision`。写法见[首次阅读与图表说明](../DESIGN.md#前瞻首次阅读与图表说明)。
 
 每个 foresight.horizons 项可填 reader_limit。保留直接影响该组决定的简短限制；如果已在建议旁说明，填空字符串。原有 question.boundary 仍完整存放在相应资料说明里。老数据若未区分两者，保留原边界的可见性。scope_note 汇入研究范围；任何必须提前知晓的条件写进首项建议或 reader_limit。history_boundary 用于日期、分案、资料未入轴等口径，逐件来源连回原文。不要把这些过程再复制进 finding、观察或优先动作。趋势、样本稀疏与工程验证分别表述。
 
-第 3 章先用操作情境说明不同构型如何工作。已有可定位的原图时，可在 foresight.figures 放对象列表。每项含 title、alt、caption、evidence_id、locator 和 image。image 是来自对应原件的 PNG/JPEG/WebP 的 base64 data URI。图注交代观察位置、动作或编号及图能说明的范围。图片不在手或缺少对应关系时用文字说明。技术时间轴根据本次有出处的事件生成，显示日期、类型、主体和事件名称，逐件变化与出处可展开。缺日期的事件单列。
-
-两种时间视野、建议数量、候选名及先后顺序均由当前资料决定。共用方法说明、检索与阅读记录就近折叠。影响当前判断的反证、实际测量与未证实结果的区别、适用和停试条件在默认正文可见。
+`foresight.figures[]` 含 `title`、`alt`、`caption`、`evidence_id`、`locator`、`image`。图片使用来自对应原件的 PNG/JPEG/WebP base64 data URI。图注及时间轴见[设计规范](../DESIGN.md#前瞻首次阅读与图表说明)。

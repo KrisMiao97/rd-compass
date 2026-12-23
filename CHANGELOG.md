@@ -1,5 +1,11 @@
 # 更新记录 · Changelog
 
+## v0.8.0 · 2026-12-23
+
+- 前瞻报告新增结构化趋势图、可放大的蓝图附图、独立阅读台账和研究数据下载，支持单独导出空白填写簿。
+- 发布可离线构建的通用安装包与 WorkBuddy 手动上传包，更新合成演示。通用包通过 209 项自动测试，WorkBuddy 包通过解压渲染检查，客户端导入待验证。
+- Foresight reports add structured trend charts, zoomable technical figures, a separate reading catalog, and embedded research data downloads. The release includes both install ZIPs and an updated fictional demo.
+
 ## v0.7.4 · 2026-11-22
 
 - 加入研发趋势与技术空白点报告、方法证据及阅读范围确认。既有路线、候选方向和可追溯证据继续分开呈现。

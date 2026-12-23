@@ -14,6 +14,88 @@ def fixture():
     return json.loads((ROOT/'assets/report-data.methods.example.json').read_text(encoding='utf-8'))
 
 class MethodTests(unittest.TestCase):
+
+    def test_optional_fields_distinguish_absence_from_invalid_values(self):
+        from importlib import import_module
+
+        validate_support = import_module('method_support').validate_support
+        for field, kind in (('research_check', 'object'), ('opportunities', 'list'),
+                            ('evidence_actions', 'list'), ('method_notes', 'list')):
+            for value in (None, 'invalid', 1, [] if kind == 'object' else {}):
+                with self.subTest(field=field, value=value):
+                    data = fixture()
+                    data['method_support'][field] = value
+                    with self.assertRaisesRegex(ValueError, rf'^method_support\.{field}: Expected {kind}$'):
+                        validate_support(data)
+        data = fixture()
+        data['method_support'] = {'version': 1, 'comparison': None}
+        validate_support(data)
+        self.assertNotIn('id="scenarios"', render(data))
+
+    def test_malformed_method_fields_report_exact_paths_in_direct_calls(self):
+        from importlib import import_module
+
+        validate_support = import_module('method_support').validate_support
+        cases = (
+            (('method_support', 'comparison', 'cells', 0, 'status'), []),
+            (('method_support', 'comparison', 'cells', 0, 'basis_type'), []),
+            (('method_support', 'comparison', 'criteria', 0, 'kind'), []),
+            (('method_support', 'comparison', 'criteria', 0, 'id'), {}),
+            (('method_support', 'comparison', 'scenarios', 0, 'uncertainty_ids', 0), False),
+            (('method_support', 'comparison', 'cells', 0), []),
+            (('method_support', 'comparison', 'cells'), {}),
+            (('method_support', 'evidence_actions', 0, 'status'), False),
+            (('method_support', 'evidence_actions', 0, 'attempts'), 1),
+            (('method_support', 'evidence_actions', 0, 'direction_ids'), 'D1'),
+            (('method_support', 'evidence_actions', 0, 'direction_ids', 0), {}),
+            (('method_support', 'evidence_actions', 0, 'outcomes', 0, 'id'), True),
+            (('method_support', 'opportunities', 0, 'capability'), 12),
+            (('method_support', 'method_notes', 0, 'method'), []),
+            (('method_support', 'research_check'), []),
+            (('directions', 0, 'id'), {}),
+            (('evidence', 0), []),
+            (('modes', 0), True),
+        )
+        for keys, invalid in cases:
+            data = fixture()
+            parent = data
+            for key in keys[:-1]:
+                parent = parent[key]
+            parent[keys[-1]] = invalid
+            path = ''.join(f'[{key}]' if isinstance(key, int) else '.' + key for key in keys).lstrip('.')
+            with self.subTest(path=path):
+                with self.assertRaises(ValueError) as error:
+                    validate_support(data)
+                self.assertIn(path + ':', str(error.exception))
+
+    def test_completed_result_and_research_check_reject_nonstring_fields(self):
+        from importlib import import_module
+
+        validate_support = import_module('method_support').validate_support
+        data = fixture()
+        support = data['method_support']
+        action = support['evidence_actions'][0]
+        action.update(status='completed', result={
+            'observed': '样例结果', 'decision_change': '保留', 'update_note': '复查摘要', 'evidence': ['E1'],
+            'outcome_id': [],
+        })
+        with self.assertRaisesRegex(ValueError, r'method_support\.evidence_actions\[0\]\.result\.outcome_id'):
+            validate_support(data)
+        action['result']['outcome_id'] = 'inconclusive'
+        support['research_check'] = {'status': {}, 'data_version': data['data_version'],
+                                     'content_review': '已核对', 'reading_review': '已核对'}
+        with self.assertRaisesRegex(ValueError, r'method_support\.research_check\.status'):
+            validate_support(data)
+        support['research_check']['status'] = 'ready'
+        validate_support(data)
+
+    def test_method_version_cannot_be_boolean_or_float(self):
+        data = fixture()
+        for value in (True, 1.0):
+            data['method_support']['version'] = value
+            with self.subTest(version=value), self.assertRaisesRegex(ValueError, 'method_support.version'):
+                render(data)
+
     def test_old_reports_do_not_gain_claimed_methods(self):
         data=fixture();del data['method_support']
         result=render(data)

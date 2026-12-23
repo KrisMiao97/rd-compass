@@ -1,6 +1,7 @@
 """Portable report-reading contract. Checks records, not semantic truth or consent itself."""
-import html
-import re
+from datetime import date
+
+from core import esc
 
 ROLES = {'management': '管理导读', 'rd': '研发导读', 'ip': 'IP 核查'}
 KINDS = {'emerging': '新兴技术', 'lifecycle': '发展阶段', 'gap': '技术空白', 'transfer': '跨领域匹配'}
@@ -13,12 +14,24 @@ def text(obj, key):
     return value
 
 
-def validate(contract, evidence_ids):
-    if not isinstance(contract, dict) or contract.get('version') != 1:
+def ordered_roles(guides, primary_role=None) -> tuple[str, ...]:
+    roles = tuple(role for role in ROLES if role in guides)
+    if primary_role not in roles:
+        return roles
+    return (primary_role,) + tuple(role for role in roles if role != primary_role)
+
+
+def validate(contract, evidence_ids, *, validate_chapters=True):
+    if not isinstance(contract, dict) or type(contract.get('version')) is not int or contract['version'] != 1:
         raise ValueError('Reader contract version must be 1')
     for key in ('purpose', 'scope', 'common_boundary', 'as_of'):
         text(contract, key)
-    if contract.get('primary_role') not in ROLES:
+    try:
+        date.fromisoformat(contract['as_of'])
+    except ValueError as error:
+        raise ValueError('Reader contract as_of must be an ISO date') from error
+    primary_role = contract.get('primary_role')
+    if not isinstance(primary_role, str) or primary_role not in ROLES:
         raise ValueError('Unknown primary reader role')
     market = contract.get('market_search', {})
     if market.get('permission') not in ('not_requested', 'declined', 'approved'):
@@ -42,12 +55,22 @@ def validate(contract, evidence_ids):
             raise ValueError('Reader contract repeats evidence IDs')
 
     guides = contract.get('role_guides', {})
-    if contract['primary_role'] not in guides or not set(guides) <= set(ROLES):
+    if not isinstance(guides, dict) or primary_role not in guides or not set(guides) <= set(ROLES):
         raise ValueError('Reader guide does not cover the primary role')
-    for guide in guides.values():
+    for role, guide in guides.items():
+        if not isinstance(guide, dict):
+            raise ValueError(f'role_guides.{role}: Reader guide needs an object')  # noqa: TRY004 - validation contract
         for key in ('question', 'answer', 'focus'):
             text(guide, key)
         refs(guide)
+        if validate_chapters and 'chapters' in guide:
+            chapters = guide['chapters']
+            if (
+                not isinstance(chapters, list) or not chapters
+                or any(not isinstance(chapter, str) or not chapter.strip() for chapter in chapters)
+                or len(chapters) != len(set(chapters))
+            ):
+                raise ValueError(f'role_guides.{role}.chapters: Expected a non-empty list of unique chapter IDs')
     questions = contract.get('questions')
     if not isinstance(questions, list) or not questions:
         raise ValueError('Reader contract needs the agreed research questions')
@@ -105,7 +128,6 @@ def validate_blocks(blocks):
 
 def blocks_html(blocks):
     validate_blocks(blocks)
-    esc = lambda value: html.escape(str(value), quote=True)
     result = ''
     for block in blocks:
         if isinstance(block, str):
@@ -119,7 +141,6 @@ def blocks_html(blocks):
 
 
 def render(contract, part='intro', evidence_link=None, *, date_label='判断资料截止', date_scope=''):
-    esc = lambda value: html.escape(str(value), quote=True)
     def refs(item):
         links = '<div class="reader-sources">' + ''.join(
             evidence_link(eid) if evidence_link else '<button type="button" data-reader-source="' + esc(eid) + '">原文 ' + esc(eid) + '</button>'
@@ -131,11 +152,15 @@ def render(contract, part='intro', evidence_link=None, *, date_label='判断资�
         result = '<section class="reader-brief" id="reader-brief"><h2>从本次问题开始阅读</h2><p>' + esc(contract['purpose']) + '</p>'
         result += '<p class="reader-boundary">' + esc(contract['scope']) + ' ' + esc(contract['common_boundary']) + '</p>'
         result += '<p class="reader-market">' + esc(contract['market_search']['statement']) + '</p><div class="reader-role-tabs" role="group" aria-label="阅读导读">'
-        for role in contract['role_guides']:
-            result += '<button type="button" data-guide-role="' + role + '" aria-pressed="' + str(role == contract['primary_role']).lower() + '">' + ROLES[role] + '</button>'
+        guides = contract['role_guides']
+        primary_role = contract['primary_role']
+        roles = ordered_roles(guides, primary_role)
+        for role in roles:
+            result += '<button type="button" data-guide-role="' + role + '" aria-pressed="' + str(role == primary_role).lower() + '">' + ROLES[role] + '</button>'
         result += '</div>'
-        for role, guide in contract['role_guides'].items():
-            result += '<div class="reader-guide" data-reader-guide="' + role + '"' + ('' if role == contract['primary_role'] else ' hidden') + '><h3>' + esc(guide['question']) + '</h3><p>' + esc(guide['answer']) + '</p><p class="reader-focus">' + esc(guide['focus']) + '</p>' + refs(guide) + '</div>'
+        for role in roles:
+            guide = guides[role]
+            result += '<div class="reader-guide" data-reader-guide="' + role + '"' + ('' if role == primary_role else ' hidden') + '><h3>' + esc(guide['question']) + '</h3><p>' + esc(guide['answer']) + '</p><p class="reader-focus">' + esc(guide['focus']) + '</p>' + refs(guide) + '</div>'
         return result + '<a href="#research-answers">查看研究问题与判断边界</a></section>'
     result = '<section class="reader-answers" id="research-answers"><h2>本次研究回答了什么</h2>'
     states = {'answered': '已有依据的回答', 'insufficient': '仍不能判断', 'scope_changed': '经确认调整范围'}

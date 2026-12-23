@@ -1,6 +1,6 @@
-# 研发罗盘 0.7.4
+# 研发罗盘 0.8.0
 
-预研模板将关键建议、候选机制和观察条件写在对应决定旁。正式报告在第 8 章先给方向判断，在工程试验中集中展示重复的改选条件。旧研究数据可以直接生成报告。
+方向 02「精密实验室 · 工业工程蓝图风」覆盖常规报告、前瞻报告和独立阅读台账 `catalog.html`。新前瞻报告默认采用 v3 的问题优先结构，先给方向与选法，再给出处和复审条件。旧研究可继续生成报告。
 
 需要新读专利时，罗盘先给出初筛后的清单和每件建议的阅读深度。使用者可以整组确认，也可以只改某件。约定清楚后，由专利阅读 Skill 执行；已指定的安排直接沿用。
 
@@ -8,11 +8,11 @@
 
 ```text
 python scripts/render_report.py --foresight-template 填写模板
-python scripts/render_report.py assets/foresight/steam-oven.example.json --bundle 预研报告示例
+python scripts/render_report.py assets/foresight/steam-oven.v3.example.json --bundle 预研报告示例
 python scripts/render_report.py --check-bundle 预研报告示例
 ```
 
-内置示例用两件欧洲专利公开文本和一份仪器手册演示限定材料研究。实际项目请[按本项目的事实构建研究数据](references/foresight-format.md)。
+[steam-oven.v3.example.json](assets/foresight/steam-oven.v3.example.json) 用公开材料和标明为合成的图表演示 v3。实际项目请[按本项目的事实构建研究数据](references/foresight-format.md)。
 
 根据研究目的解释技术现状与演进、探索研发机会或比较路线。使用 `SKILL.md` 作为入口。0.5.0 增加机会关联、共同情境比较和补证结果分支；保留现有路线与候选方向分开、明确日期类型、多点引用，以及报告和阅读清单的同源生成。
 
